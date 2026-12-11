@@ -56,16 +56,17 @@ With the scripts in this repo, it should be easy possible to install, uninstall,
 
 ### Get the code
 
-Just grap a copy of the main branch and copy the content to `/data/` e.g. `/data/dbus-opendtu`.
-After that call the `install.sh script.
+Download the archive of the latest release and copy its contents to `/data/dbus-opendtu`. Afterwards call the `install.sh` script.
 
 The following commands should do everything for you:
 
 ```bash
-wget -O main.zip https://github.com/henne49/dbus-opendtu/archive/refs/tags/$(curl -s https://api.github.com/repos/henne49/dbus-opendtu/releases/latest | grep "tag_name" | cut -d '"' -f 4).zip
-mkdir temp_dir
-unzip main.zip -d temp_dir
-mv temp_dir/* /data/dbus-opendtu
+VER=$(curl -s https://api.github.com/repos/henne49/dbus-opendtu/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+wget -O main.zip "https://github.com/henne49/dbus-opendtu/archive/refs/tags/${VER}.zip"
+rm -rf /data/dbus-opendtu-new && mkdir -p /data/dbus-opendtu-new
+unzip -q main.zip -d /data/dbus-opendtu-new
+mkdir -p /data/dbus-opendtu
+cp -R /data/dbus-opendtu-new/*/. /data/dbus-opendtu/
 chmod a+x /data/dbus-opendtu/*.sh
 ```
 
@@ -76,37 +77,40 @@ cp /data/dbus-opendtu/config.example /data/dbus-opendtu/config.ini
 nano /data/dbus-opendtu/config.ini
 ```
 
-Tha last step is to install the service and remove the downloaded files:
+The last step is to install the service and remove the downloaded files:
 
 ```bash
 /data/dbus-opendtu/install.sh
 /data/dbus-opendtu/restart.sh
-rm main.zip
+cat /data/dbus-opendtu/version.txt
+rm -f main.zip && rm -rf /data/dbus-opendtu-new
 ```
 
 Check configuration after that - because the service is already installed and running. In case of wrong connection data (host, username, pwd) you will spam the log-file! Also, check to **set a** proper (minimal) **log level**
 
 ### Update the code
 
-Just grap a copy of the main branch and copy the content to `/data/` e.g. `/data/dbus-opendtu`. The process will preserve your existing config ini.
-After that call the `install.sh script.
+Download the archive of the latest release, unpack it and copy its **contents** over `/data/dbus-opendtu`. `config.ini` is not part of the archive, so your configuration survives; a copy is still kept as `config.backup`. Afterwards `install.sh` re-registers the service and `restart.sh` starts the new code.
 
 ```bash
+cd /data
 cp /data/dbus-opendtu/config.ini /data/dbus-opendtu/config.backup
-wget -O main.zip https://github.com/henne49/dbus-opendtu/archive/refs/tags/$(curl -s https://api.github.com/repos/henne49/dbus-opendtu/releases/latest | grep "tag_name" | cut -d '"' -f 4).zip
-mkdir temp_dir
-set -e
-unzip main.zip -d temp_dir
-mv temp_dir/* /data/dbus-opendtu-main/
-cp -R /data/dbus-opendtu-main/* /data/dbus-opendtu
+VER=$(curl -s https://api.github.com/repos/henne49/dbus-opendtu/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+wget -O main.zip "https://github.com/henne49/dbus-opendtu/archive/refs/tags/${VER}.zip"
+rm -rf /data/dbus-opendtu-new && mkdir -p /data/dbus-opendtu-new
+unzip -q main.zip -d /data/dbus-opendtu-new
+cp -R /data/dbus-opendtu-new/*/. /data/dbus-opendtu/
 chmod a+x /data/dbus-opendtu/*.sh
 /data/dbus-opendtu/install.sh
 /data/dbus-opendtu/restart.sh
-rm main.zip
-rm -r /data/dbus-opendtu-main/
+cat /data/dbus-opendtu/version.txt
+rm -f main.zip && rm -rf /data/dbus-opendtu-new
 ```
 
-The last 4 step is to install the service and remove the downloaded files:
+> [!IMPORTANT]
+> The `/.` at the end of the `cp` line is not optional. The archive unpacks into a directory named after the tag (`dbus-opendtu-2.3.0/`), so `cp -R source/* /data/dbus-opendtu/` would copy that directory *into* the target instead of its contents. `version.txt` would keep the old number and the service would keep running the old code — the update looks successful while nothing changed.
+
+Always read the version printed by `cat /data/dbus-opendtu/version.txt` before deleting the downloaded files: it has to show the release you just fetched. If it shows the previous number, the copy landed in a subdirectory of `/data/dbus-opendtu` and has to be repeated with the trailing `/.`.
 
 If the script does not work or start, please check the config.example file and update your config.ini. Or reconfigure the config.example with your configuration and save as config.ini. The process also creates a copy of your old config.ini called config.backup.
 
