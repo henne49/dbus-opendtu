@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: Version to write to main before creating its release tag (for example 2.2.2)
-        required: false
+        description: Version to write to main, tag and open as a draft release (for example 2.4.0)
+        required: true
         type: string
 
 jobs:
@@ -67,12 +67,35 @@ jobs:
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # A release published from the UI tags whatever commit was selected; only if
+      # that commit already carries this version is there nothing left to do.
+      - name: Check whether the release tag already carries this version
+        id: check
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          TAG="v${VERSION}"
+          CONSISTENT=false
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            FOUND="$(git show "${TAG}:version.txt" 2>/dev/null | grep -E '^Version:' || true)"
+            if [ "$FOUND" = "Version: ${VERSION}" ]; then
+              CONSISTENT=true
+            fi
+          fi
+          echo "consistent=${CONSISTENT}" >> "$GITHUB_OUTPUT"
+          echo "tag v${VERSION} consistent: ${CONSISTENT}"
+
       - name: Write version file
+        if: steps.check.outputs.consistent != 'true'
         shell: bash
         run: |
           echo "Version: ${{ steps.version.outputs.version }}" > version.txt
 
       - name: Commit and push
+        if: steps.check.outputs.consistent != 'true'
         shell: bash
         run: |
           set -e
@@ -89,3 +112,79 @@ jobs:
 
           git commit -m "Update version to ${{ steps.version.outputs.version }} [skip ci]"
           git push origin HEAD:main
+
+      # Release flow: bump, tag the bump commit and open a draft. Publishing the
+      # draft in the UI then never produces a tag whose version.txt is stale.
+      - name: Create tag and draft release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+          TAG="v${VERSION}"
+          SHA="$(git rev-parse HEAD)"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${TAG} already exists - pick a new version or delete the tag first"
+            exit 1
+          fi
+
+          git tag -a "$TAG" -m "Release ${TAG}" "$SHA"
+          git push origin "refs/tags/${TAG}"
+
+          gh release create "$TAG" --draft --title "$TAG" --generate-notes
+          BODY="$(gh release view "$TAG" --json body --jq .body)"
+          NOTES="$(mktemp)"
+          {
+            printf '> **Pre-flight check:** version.txt in this tag is %s and the tag points at %s.\n' "$VERSION" "$SHA"
+            printf '> Publish only if the notes below are the changes you want to release as %s.\n\n' "$VERSION"
+            printf '%s\n' "$BODY"
+          } > "$NOTES"
+          gh release edit "$TAG" --notes-file "$NOTES"
+
+          echo "Draft release ${TAG} created on ${SHA}"
+
+      # Fallback for a release published outside the draft flow: repair the tag if
+      # and only if the only difference is version.txt, otherwise refuse loudly.
+      - name: Align the release tag with the version commit
+        if: github.event_name == 'release' && steps.check.outputs.consistent != 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -e
+
+          TAG="v${VERSION}"
+          SHA="$(git rev-parse HEAD)"
+
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} does not exist; create it from the Versioning workflow draft"
+            exit 1
+          fi
+
+          OLD="$(git rev-parse "${TAG}^{commit}")"
+          if [ "$OLD" = "$SHA" ]; then
+            echo "${TAG} already points at ${SHA}"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$OLD" "$SHA")"
+          if [ "$CHANGED" != "version.txt" ]; then
+            echo "::error::Refusing to move ${TAG}: it would also publish $(echo "${CHANGED}" | tr '\n' ' ')."
+            echo "::error::Release through the Versioning workflow draft, or tag this commit manually."
+            exit 1
+          fi
+
+          echo "Moving ${TAG} from ${OLD} to ${SHA}"
+          git tag -f -a "$TAG" -m "Release ${TAG}" "$SHA"
+          git push --force origin "refs/tags/${TAG}"
+
+          REMOTE="$(git ls-remote origin "refs/tags/${TAG}^{}" | cut -f1)"
+          if [ "$REMOTE" != "$SHA" ]; then
+            echo "::error::${TAG} points at ${REMOTE:-<none>}, expected ${SHA}"
+            exit 1
+          fi
+
+          echo "${TAG} now points at ${SHA}"
