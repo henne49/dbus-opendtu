@@ -51,6 +51,12 @@ ErrorStateAfterSeconds=600
 # if this is not 0, then no values are actually sent via dbus to vrm/venus.
 DryRun=0
 
+# Enable ESS feed-in control (zero feed-in) for OpenDTU inverters.
+# When enabled, /Ac/PowerLimit is published and the ESS may curtail the
+# inverters. Requires DTU=opendtu. Off by default: publishing that path
+# hands control of the inverter's output to Venus OS.
+EnablePowerLimit=0
+
 #IP of Device to query
 Host=172.16.1.1
 

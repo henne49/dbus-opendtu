@@ -494,8 +494,34 @@ class PowerLimitTest(unittest.TestCase):
     opendtu_config = {
         "DEFAULT": {
             "DTU": "opendtu",
+            "EnablePowerLimit": "1",
             "Username": "admin",
             "Password": "secret",
+        },
+        "INVERTER0": {
+            "Phase": "L1",
+            "DeviceInstance": "34",
+            "AcPosition": "1",
+            "Host": "localhost",
+        },
+    }
+
+    opendtu_config_without_power_limit = {
+        "DEFAULT": {
+            "DTU": "opendtu",
+        },
+        "INVERTER0": {
+            "Phase": "L1",
+            "DeviceInstance": "34",
+            "AcPosition": "1",
+            "Host": "localhost",
+        },
+    }
+
+    ahoy_config_with_power_limit = {
+        "DEFAULT": {
+            "DTU": "ahoy",
+            "EnablePowerLimit": "1",
         },
         "INVERTER0": {
             "Phase": "L1",
@@ -593,6 +619,67 @@ class PowerLimitTest(unittest.TestCase):
             service = self._make_service()
             service._refresh_limit_status()
         self.assertEqual(service._dbusservice["/StatusCode"], 10)
+
+    @patch('dbus_service.DbusService._get_config', return_value=opendtu_config_without_power_limit)
+    @patch('dbus_service.dbus')
+    @patch('dbus_service.logging')
+    @patch('dbus_service.requests.get', side_effect=mocked_requests_get)
+    def test_power_limit_path_not_registered_without_opt_in(
+            self, mock_get, mock_logging, mock_dbus, mock_config):
+        """EnablePowerLimit defaults to 0: /Ac/PowerLimit must not be advertised,
+           although /Ac/MaxPower still is."""
+        from dbus_service import VeDbusService
+        DbusService._meter_data = None
+        # vedbus is a module-level MagicMock: add_path calls accumulate across all
+        # service instances, so only look at the calls made by this one.
+        calls_before = len(VeDbusService.return_value.add_path.call_args_list)
+        service = DbusService("com.victronenergy.pvinverter", 0)
+        registered_paths = [
+            c.args[0]
+            for c in service._dbusservice.add_path.call_args_list[calls_before:]
+        ]
+        self.assertNotIn("/Ac/PowerLimit", registered_paths)
+        self.assertIn("/Ac/MaxPower", registered_paths)
+        self.assertNotIn("/Ac/PowerLimit", service._paths)
+        self.assertFalse(service.power_limit_enabled)
+
+    @patch('dbus_service.DbusService._get_config', return_value=ahoy_config_with_power_limit)
+    @patch('dbus_service.dbus')
+    @patch('dbus_service.logging')
+    @patch('dbus_service.requests.get', side_effect=mocked_requests_get)
+    def test_power_limit_path_not_registered_for_ahoy(
+            self, mock_get, mock_logging, mock_dbus, mock_config):
+        """Even with EnablePowerLimit=1 an Ahoy DTU cannot apply a limit, so the
+           path stays absent."""
+        from dbus_service import VeDbusService
+        DbusService._meter_data = None
+        # vedbus is a module-level MagicMock: add_path calls accumulate across all
+        # service instances, so only look at the calls made by this one.
+        calls_before = len(VeDbusService.return_value.add_path.call_args_list)
+        service = DbusService("com.victronenergy.pvinverter", 0)
+        registered_paths = [
+            c.args[0]
+            for c in service._dbusservice.add_path.call_args_list[calls_before:]
+        ]
+        self.assertNotIn("/Ac/PowerLimit", registered_paths)
+        self.assertNotIn("/Ac/PowerLimit", service._paths)
+        self.assertFalse(service.power_limit_enabled)
+
+    @patch('dbus_service.DbusService._get_config', return_value=opendtu_config_without_power_limit)
+    @patch('dbus_service.dbus')
+    @patch('dbus_service.logging')
+    @patch('dbus_service.requests.get', side_effect=mocked_requests_get)
+    @patch('dbus_service.requests.post', side_effect=mocked_requests_post)
+    def test_handlechangedvalue_rejects_when_power_limit_disabled(
+            self, mock_post, mock_get, mock_logging, mock_dbus, mock_config):
+        """A PowerLimit write is rejected (False) instead of acknowledged when the
+           feature is off, and no POST is issued."""
+        DbusService._meter_data = None
+        service = self._make_service()
+        self.assertFalse(service.power_limit_enabled)
+        accepted = service._handlechangedvalue("/Ac/PowerLimit", 300)
+        self.assertFalse(accepted)
+        self.assertEqual(mock_post.call_count, 0)
 
     @patch('dbus_service.DbusService._get_config', return_value=opendtu_config)
     @patch('dbus_service.dbus')

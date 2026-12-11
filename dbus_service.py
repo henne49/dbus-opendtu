@@ -68,6 +68,7 @@ class DbusService:
             self.max_age_ts = 600
             self.pvinverternumber = actual_inverter
             self.useyieldday = False
+            self.power_limit_enabled = False
             return
 
         self._registry.append(self)
@@ -104,9 +105,16 @@ class DbusService:
         )
 
         self._dbusservice = VeDbusService(f"{servicename}.http_{self.deviceinstance}", bus=dbus_conn, register=False)
-        self._paths = (constants.PVINVERTER_PATHS
-                       if servicename == "com.victronenergy.pvinverter"
-                       else constants.VICTRON_PATHS)
+        # Copy the module-level dict (never mutate the constants): the pvinverter
+        # service may need /Ac/PowerLimit removed at runtime.
+        is_pvinverter = servicename == "com.victronenergy.pvinverter"
+        self._paths = dict(
+            constants.PVINVERTER_PATHS if is_pvinverter else constants.VICTRON_PATHS)
+        # /Ac/PowerLimit is the signal Venus OS uses to take over the inverter's
+        # output: a valid, writable path makes hub4control curtail it. Only
+        # advertise it when the user opted in and the DTU can apply a limit.
+        if not (is_pvinverter and self.power_limit_enabled):
+            self._paths.pop("/Ac/PowerLimit", None)
 
         # Create the management objects, as specified in the ccgx dbus-api document
         self._dbusservice.add_path("/Mgmt/ProcessName", __file__)
@@ -211,8 +219,13 @@ class DbusService:
 
     def _handlechangedvalue(self, path, value):
         logging.debug("someone else updated %s to %s", path, value)
-        if path == "/Ac/PowerLimit" and self.dtuvariant == constants.DTUVARIANT_OPENDTU:
-            return self._apply_power_limit(value)
+        if path == "/Ac/PowerLimit":
+            if self.power_limit_enabled:
+                return self._apply_power_limit(value)
+            # Never acknowledge a write we cannot apply.
+            logging.warning(
+                "Ignoring PowerLimit write %r: ESS feed-in control is disabled", value)
+            return False
         return True  # accept the change
 
     @staticmethod
@@ -270,6 +283,12 @@ class DbusService:
         self.meter_data = 0
         self.httptimeout = get_default_config(config, "HTTPTimeout", 2.5)
         self._load_error_handling_config(config)
+        # Publishing a writable /Ac/PowerLimit is a request to Venus OS to control the
+        # inverter's output, so it is opt-in and only possible with OpenDTU.
+        self.power_limit_enabled = (
+            self.dtuvariant == constants.DTUVARIANT_OPENDTU
+            and is_true(get_default_config(config, "EnablePowerLimit", 0))
+        )
 
     def _read_config_template(self, template_number):
         config = self._get_config()
@@ -324,6 +343,8 @@ class DbusService:
         self.meter_data = 0
         self.httptimeout = get_default_config(config, "HTTPTimeout", 2.5)
         self._load_error_handling_config(config)
+        # Templates have no API to apply a power limit.
+        self.power_limit_enabled = False
 
     def _load_error_handling_config(self, config):
         '''Loads error handling configuration values from the provided config object.'''
@@ -529,6 +550,8 @@ class DbusService:
     def _fetch_limit_entry_safe(self):
         '''OpenDTU only: one-shot /api/limit/status fetch for this inverter at startup.
            Returns the per-serial entry dict or None on failure.'''
+        if not self.power_limit_enabled:
+            return None
         if self.dtuvariant != constants.DTUVARIANT_OPENDTU:
             return None
         try:
@@ -580,6 +603,8 @@ class DbusService:
            at init via add_path; if that initial fetch failed, this function performs
            a one-shot fallback seed (guarded by echo suppression in _handlechangedvalue
            so the internal write doesn't round-trip back as a POST).'''
+        if not self.power_limit_enabled:
+            return None
         if self.dtuvariant != constants.DTUVARIANT_OPENDTU:
             return None
         url = f"{self.get_opendtu_base_url()}/limit/status"
@@ -631,6 +656,10 @@ class DbusService:
     def _apply_power_limit(self, watts):
         '''Write /Ac/PowerLimit -> POST /api/limit/config (absolute watts, non-persistent).
            Return True to accept the DBus write, False to reject.'''
+        if not self.power_limit_enabled:
+            logging.warning(
+                "Refusing PowerLimit write %r: EnablePowerLimit is off", watts)
+            return False
         try:
             watts_int = int(watts)
         except (TypeError, ValueError):
