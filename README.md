@@ -412,9 +412,18 @@ Thats it 😄
 
 **How to activate it:**
 
-1. Use `DTU=opendtu` and configure the inverter with `Servicename=com.victronenergy.pvinverter`. Nothing else is needed in `config.ini`; the feature turns on automatically. It is not available for Ahoy or template devices.
+1. Use `DTU=opendtu`, configure the inverter with `Servicename=com.victronenergy.pvinverter` and set `EnablePowerLimit=1` in the `[DEFAULT]` section of `config.ini`. All three are required; it is not available for Ahoy or template devices.
 2. OpenDTU only accepts limit changes from authenticated users. Set `Username` (usually `admin`) and `Password` in `config.ini` to the OpenDTU admin credentials. Reading the status pages can stay unauthenticated (see [Security settings in OpenDTU](#security-settings-in-opendtu)).
 3. In Venus OS, go to *Settings → ESS → Grid feed-in* and enable *AC-coupled PV – feed in excess* and *Limit system feed-in*. Then set *Maximum feed-in* (e.g. 0 W for zero feed-in). *Feed-in limiting active* should then show *Yes*.
+
+> [!IMPORTANT]
+> Leaving `Servicename` out (or commenting it) does **not** disable the feature: `com.victronenergy.pvinverter` is the default service name. Turning it off means `EnablePowerLimit=0`.
+
+> [!IMPORTANT]
+> **Upgrading from 2.2.x:** if you already rely on the limiter, add `EnablePowerLimit=1` to `[DEFAULT]` after updating. Without it the inverters are unmanaged again and feed in at full power, no matter what the ESS asks for.
+
+> [!NOTE]
+> **When the ESS limits, the grid setpoint loses.** While feed-in limiting is active (AC-coupled PV feed-in excess disabled, or a maximum feed-in set), a negative grid setpoint cannot be held: 0 W is the minimum the Hoymiles inverter can be limited to, and the limiter overshoots.
 
 **How it works:**
 
@@ -422,6 +431,7 @@ Thats it 😄
 - When the ESS wants less (or more) PV power, Venus OS writes a new value to `/Ac/PowerLimit`. The service sends it to OpenDTU (`POST /api/limit/config`) as an absolute, **non-persistent** limit: the inverter's flash memory is not worn out by frequent changes, and the inverter goes back to its stored limit after a restart. Values above `/Ac/MaxPower` are clamped. Negative or non-numeric values are rejected.
 - The service then waits briefly until the inverter confirms the new limit, mirroring OpenDTU's `limit_set_status` to `/StatusCode`: `Ok` → Running, a failed/rejected limit → Error.
 - With several inverters behind one OpenDTU, each inverter is a separate DBus service and gets its own limit.
+- **Turning it off:** set `EnablePowerLimit=0` (or delete the key) and restart the service. The inverters are then unmanaged again and always feed in at full power.
 
 > [!NOTE]
 > Hoymiles inverters take a few seconds to apply a new limit, so control is slower than with a Fronius inverter. Expect short overshoots of grid feed-in when loads change suddenly.

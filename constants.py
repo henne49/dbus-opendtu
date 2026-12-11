@@ -30,9 +30,10 @@ STATUSCODE_ERROR = 10
 #   /Ac/L<n>/Power          W
 #   /Ac/L<n>/Energy/Forward kWh
 #   /Ac/MaxPower            W     Max rated power of the inverter
-#   /Ac/PowerLimit          W     Fronius zero-feed-in setpoint. Must be absent
-#                                  for PV inverters without power-limit support;
-#                                  VictronConnect-set user limit still caps it.
+#   /Ac/PowerLimit          W     Zero-feed-in setpoint. Published only when
+#                                  EnablePowerLimit=1 and DTU=opendtu. Must be
+#                                  absent otherwise, because Venus OS treats the
+#                                  path as a request to control the inverter.
 #
 # Deprecated (do not use):
 #   /Ac/Current, /Ac/Voltage
