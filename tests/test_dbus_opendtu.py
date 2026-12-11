@@ -374,6 +374,8 @@ class TestDbusOpendtu(unittest.TestCase):
         mock_sign_of_life_all_services.assert_called_once_with(mock_services)
         mock_gobject.MainLoop.assert_called_once()
 
+    @patch('dbus_opendtu.getConfig')
+    @patch('dbus_opendtu.get_config_value')
     @patch('dbus_opendtu.gobject')
     @patch('dbus_opendtu.logging')
     @patch('dbus_opendtu.get_DbusServices')
@@ -382,10 +384,14 @@ class TestDbusOpendtu(unittest.TestCase):
         mock_get_dbus_services,
         mock_logging,
         _mock_gobject,
+        mock_get_config_value,
+        _mock_get_config,
     ):
         """ An exception during service setup is logged, not propagated: the
-            daemon has to stay alive. """
+            daemon has to stay alive. config.ini is gitignored and absent in CI,
+            so the configuration has to be mocked here. """
 
+        mock_get_config_value.return_value = 1
         mock_get_dbus_services.side_effect = FileNotFoundError
 
         main()
