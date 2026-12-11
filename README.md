@@ -419,6 +419,9 @@ Thats it 😄
 > [!IMPORTANT]
 > Leaving `Servicename` out (or commenting it) does **not** disable the feature: `com.victronenergy.pvinverter` is the default service name. Turning it off means `EnablePowerLimit=0`.
 
+> [!IMPORTANT]
+> **Upgrading from 2.2.x:** if you already rely on the limiter, add `EnablePowerLimit=1` to `[DEFAULT]` after updating. Without it the inverters are unmanaged again and feed in at full power, no matter what the ESS asks for.
+
 > [!NOTE]
 > **When the ESS limits, the grid setpoint loses.** While feed-in limiting is active (AC-coupled PV feed-in excess disabled, or a maximum feed-in set), a negative grid setpoint cannot be held: 0 W is the minimum the Hoymiles inverter can be limited to, and the limiter overshoots.
 

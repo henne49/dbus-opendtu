@@ -220,12 +220,7 @@ class DbusService:
     def _handlechangedvalue(self, path, value):
         logging.debug("someone else updated %s to %s", path, value)
         if path == "/Ac/PowerLimit":
-            if self.power_limit_enabled:
-                return self._apply_power_limit(value)
-            # Never acknowledge a write we cannot apply.
-            logging.warning(
-                "Ignoring PowerLimit write %r: ESS feed-in control is disabled", value)
-            return False
+            return self._apply_power_limit(value)
         return True  # accept the change
 
     @staticmethod
@@ -289,6 +284,13 @@ class DbusService:
             self.dtuvariant == constants.DTUVARIANT_OPENDTU
             and is_true(get_default_config(config, "EnablePowerLimit", 0))
         )
+        if (self._servicename == "com.victronenergy.pvinverter"
+                and self.dtuvariant == constants.DTUVARIANT_OPENDTU
+                and not self.power_limit_enabled):
+            logging.warning(
+                "ESS feed-in control is disabled for device instance %d: set "
+                "EnablePowerLimit=1 in config.ini if the inverters should be "
+                "curtailed by the ESS", self.deviceinstance)
 
     def _read_config_template(self, template_number):
         config = self._get_config()
@@ -550,8 +552,6 @@ class DbusService:
     def _fetch_limit_entry_safe(self):
         '''OpenDTU only: one-shot /api/limit/status fetch for this inverter at startup.
            Returns the per-serial entry dict or None on failure.'''
-        if not self.power_limit_enabled:
-            return None
         if self.dtuvariant != constants.DTUVARIANT_OPENDTU:
             return None
         try:
@@ -605,8 +605,6 @@ class DbusService:
            so the internal write doesn't round-trip back as a POST).'''
         if not self.power_limit_enabled:
             return None
-        if self.dtuvariant != constants.DTUVARIANT_OPENDTU:
-            return None
         url = f"{self.get_opendtu_base_url()}/limit/status"
         status = self.fetch_url(url)
         entry = status.get(self.serial)
@@ -658,7 +656,7 @@ class DbusService:
            Return True to accept the DBus write, False to reject.'''
         if not self.power_limit_enabled:
             logging.warning(
-                "Refusing PowerLimit write %r: EnablePowerLimit is off", watts)
+                "Refusing PowerLimit write %r: EnablePowerLimit is not set", watts)
             return False
         try:
             watts_int = int(watts)

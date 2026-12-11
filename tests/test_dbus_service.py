@@ -634,12 +634,13 @@ class PowerLimitTest(unittest.TestCase):
         # service instances, so only look at the calls made by this one.
         calls_before = len(VeDbusService.return_value.add_path.call_args_list)
         service = DbusService("com.victronenergy.pvinverter", 0)
-        registered_paths = [
-            c.args[0]
-            for c in service._dbusservice.add_path.call_args_list[calls_before:]
-        ]
+        add_path_calls = service._dbusservice.add_path.call_args_list[calls_before:]
+        registered_paths = [c.args[0] for c in add_path_calls]
         self.assertNotIn("/Ac/PowerLimit", registered_paths)
         self.assertIn("/Ac/MaxPower", registered_paths)
+        # /Ac/MaxPower is still seeded for every OpenDTU device (regression guard)
+        max_power_calls = [c for c in add_path_calls if c.args[0] == "/Ac/MaxPower"]
+        self.assertEqual(max_power_calls[0].args[1], 2000)
         self.assertNotIn("/Ac/PowerLimit", service._paths)
         self.assertFalse(service.power_limit_enabled)
 
