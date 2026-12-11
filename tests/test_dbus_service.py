@@ -2,9 +2,17 @@
 
 import time
 import unittest
+import sys
 from unittest.mock import MagicMock, patch
 import os
 import json
+
+# Stub the Victron platform modules before dbus_service imports them. Discovery
+# happens to import test_dbus_opendtu first, which stubs them globally, but that
+# is import order, not a contract: this module must also run on its own.
+for _platform_module in ('dbus', 'vedbus', 'gi', 'gi.repository', 'dbus.mainloop.glib'):
+    sys.modules.setdefault(_platform_module, MagicMock())
+
 import requests
 from constants import MODE_TIMEOUT
 from dbus_service import DbusService

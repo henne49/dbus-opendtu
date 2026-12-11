@@ -28,8 +28,6 @@ from helpers import (
 sys.modules['vedbus'] = MagicMock()
 sys.modules['dbus'] = MagicMock()
 sys.modules['gi.repository'] = MagicMock()
-sys.modules['requests'] = MagicMock()
-sys.modules['requests.auth'] = MagicMock()
 
 import dbus_service  # noqa pylint: disable=wrong-import-position
 

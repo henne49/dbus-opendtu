@@ -379,16 +379,21 @@ class TestDbusOpendtu(unittest.TestCase):
     @patch('dbus_opendtu.get_DbusServices')
     def test_main_exception(
         self,
-        mock_gobject,
+        mock_get_dbus_services,
         mock_logging,
-        mock_get_dbus_services,  # pylint: disable=W0613
+        _mock_gobject,
     ):
-        """ Test the main function with exception """
+        """ An exception during service setup is logged, not propagated: the
+            daemon has to stay alive. """
 
         mock_get_dbus_services.side_effect = FileNotFoundError
 
-        with self.assertRaises(FileNotFoundError):
-            main()
+        main()
+
+        mock_logging.critical.assert_called_once_with(
+            "Error at %s", "main", exc_info=ANY)
+        self.assertIsInstance(
+            mock_logging.critical.call_args.kwargs["exc_info"], FileNotFoundError)
 
 
 if __name__ == '__main__':
